@@ -20,6 +20,4 @@ python -m http.server
 
 Puis ouvrir http://localhost:8000.
 
-## Crédits
 
-Projet académique (2024-2025) travaillé avec [Ranim Khelifi](https://github.com/Ranim-Khelifi). Sa [version](https://github.com/Ranim-Khelifi/Tunisia-map) ajoute une analyse économique avec histogrammes.
