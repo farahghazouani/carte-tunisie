@@ -3,7 +3,7 @@
 Carte interactive des ressources hydrauliques, de la collecte de graines et des zones industrielles, réalisée avec D3.js et GeoJSON.
 
 
-**[✏️ Voir et modifier le code sur CodePen](https://codepen.io/editor/Ghazouani-Farah/pen/01a2a2e9-6aea-7682-9478-4e055ad3b24e)**
+**[✏️ Voir le code sur CodePen](https://codepen.io/editor/Ghazouani-Farah/pen/01a2a2e9-6aea-7682-9478-4e055ad3b24e)**
 
 ![Aperçu de la carte](apercu.png)
 
