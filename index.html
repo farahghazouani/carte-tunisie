@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- Adapté d'un projet avec Ranim Khelifi (licence MIT, voir LICENSE.txt) -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carte de la Tunisie</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+body{margin:0;background:#FCE7EF;color:#4A1538;font-family:'Segoe UI',system-ui,sans-serif}
+main,#statistics{max-width:1100px;margin:auto;padding:16px}
+h1,h2{font-family:Georgia,serif;font-weight:400}h1{margin:0;font-size:34px}
+.grille{display:flex;flex-wrap:wrap;gap:16px}
+aside{flex:1 1 260px}
+.boite{flex:3 1 480px;position:relative}
+#map{width:100%;height:82vh;background:#fff;border-radius:20px;cursor:grab}
+label{display:flex;gap:8px;align-items:center;background:#fff;border-radius:12px;padding:10px;margin-bottom:8px;cursor:pointer}
+label i{width:14px;height:14px;border-radius:50%}label b{margin-left:auto}
+.zoom{position:absolute;top:12px;right:12px;display:grid;gap:6px}
+button{width:34px;height:34px;border:0;border-radius:10px;background:#8E2F63;color:#fff;font-size:18px;cursor:pointer}
+.region{fill:#F8D3E1;stroke:#fff;vector-effect:non-scaling-stroke}.region:hover{fill:#F1B4CC}
+.nom{fill:#4A1538;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:.2em}
+circle{stroke:#fff;fill-opacity:.85;vector-effect:non-scaling-stroke}circle:hover{fill-opacity:1;stroke:#4A1538}
+#tip{position:fixed;display:none;pointer-events:none;background:#4A1538;color:#fff;padding:10px 12px;border-radius:10px;font-size:13px;max-width:280px;line-height:1.5}
+.graphe{background:#fff;border-radius:20px;padding:16px;margin-bottom:16px}.graphe svg{width:100%}
+</style>
+</head>
+<body>
+<main>
+<h1>La Tunisie en données</h1>
+<p>Ressources en eau, collecte de graines et zones industrielles. Zoomez, survolez, filtrez.</p>
+<div class="grille">
+  <aside id="filtres"></aside>
+  <div class="boite">
+    <svg id="map" viewBox="0 0 600 900" role="img" aria-label="Carte interactive de la Tunisie"></svg>
+    <div class="zoom"><button data-z="1.5">+</button><button data-z="0.67">−</button><button data-z="0">⟲</button></div>
+  </div>
+</div>
+</main>
+<section id="statistics"></section>
+<div id="tip"></div>
+<script>
+const svg = d3.select("#map"), g = svg.append("g"), tip = d3.select("#tip");
+const esc = v => String(v ?? "").replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const lignes = (titre, infos) => `<b>${esc(titre)}</b>` +
+  infos.filter(i => i[1]).map(([k, v]) => `<br>${k} : ${esc(v)}`).join("");
+function bulle(sel, html) {
+  sel.on("mousemove", (e, d) => tip.style("display", "block").html(html(d))
+      .style("left", Math.min(e.clientX + 14, innerWidth - 300) + "px").style("top", e.clientY + 14 + "px"))
+     .on("mouseleave", () => tip.style("display", "none"));
+}
+const rayonZone = d => Math.max(3, Math.sqrt(parseFloat(d.properties["المساحة (هك)"]) || 50) * 0.3);
+
+const couches = [
+ {titre:"Zones industrielles (taille = superficie)", url:"zonesindustrielles.geojson", couleur:"#8E2F63", r:rayonZone,
+  html:p => lignes(p.name, [["Superficie (ha)", p["المساحة (هك)"]], ["Gouvernorat", p["الولاية"]], ["Région", p["الجهة"]]])},
+ {titre:"Collecte de graines", url:"CollecteGraineBeja.geojson", couleur:"#D98E04", r:() => 4,
+  html:p => lignes(p.Name || "Point de collecte", [["Détail", p.description]])},
+ {titre:"Barrages collinaires", url:"barrages_collinaires_beja.geojson", couleur:"#2E8B57", r:() => 4,
+  html:p => lignes(p.Nom_fr || p.name || "Barrage", [["Nom arabe", p.Nom_ar], ["Création", p.Annee_de_creation], ["Délégation", p.Delegation], ["Apport (mille m³)", p.Apport_mille_m3]])},
+ {titre:"Lacs collinaires", url:"lacs_collinaires_beja.geojson", couleur:"#1D6FB8", r:() => 4,
+  html:p => lignes(p.name || "Lac collinaire", [["Construction", p.IHPLC_ANN], ["Capacité (m³)", p.IHPLC_CAP], ["Délégation", p.IHPLC_DELE], ["Secteur", p.IHPLC_SECT]])},
+ {titre:"Points d’eau", url:"map3.geojson", couleur:"#17A2A2", r:() => 5,
+  html:p => lignes(p["Nom-fr"] || "Point", [["Nom arabe", p["Nom-ar"]], ["Capacité (mille litres)", p["capacité-mille-litre"]], ["Délégation", p.Delegation]])}
+];
+
+Promise.all(["tncirconscriptions.geojson", ...couches.map(c => c.url)].map(u => d3.json(u)))
+.then(([fond, ...donnees]) => {
+  // D3 attend un sens précis des polygones
+  fond.features.forEach(f => {
+    if (d3.geoArea(f) > 2 * Math.PI) {
+      const c = f.geometry.coordinates;
+      (f.geometry.type === "Polygon" ? [c] : c).forEach(p => p.forEach(r => r.reverse()));
+    }
+  });
+  const projection = d3.geoMercator().fitExtent([[20, 20], [580, 880]], fond);
+  const path = d3.geoPath(projection);
+  g.selectAll("path").data(fond.features).join("path").attr("class", "region").attr("d", path)
+    .call(bulle, d => lignes(d.properties.circo_na_1, []));
+  const noms = g.selectAll("text").data(fond.features).join("text").attr("class", "nom")
+    .attr("transform", d => `translate(${path.centroid(d)})`).attr("font-size", 8)
+    .text(d => d.properties.circo_na_1 || "");
+
+  couches.forEach((c, i) => {
+    const points = donnees[i].features.filter(f => f.geometry?.type === "Point");
+    const couche = g.append("g");
+    couche.selectAll("circle").data(points).join("circle")
+      .attr("transform", d => `translate(${projection(d.geometry.coordinates.slice(0, 2))})`)
+      .attr("r", c.r).attr("fill", c.couleur).call(bulle, d => c.html(d.properties));
+    const label = d3.select("#filtres").append("label");
+    label.append("input").attr("type", "checkbox").property("checked", true)
+      .on("change", e => couche.style("display", e.target.checked ? null : "none"));
+    label.append("i").style("background", c.couleur);
+    label.append("span").text(c.titre);
+    label.append("b").text(points.length);
+  });
+
+  const zoom = d3.zoom().scaleExtent([1, 12]).on("zoom", e => {
+    const k = Math.sqrt(e.transform.k);
+    g.attr("transform", e.transform);
+    g.selectAll("circle").attr("r", function (d) {
+      return couches.find(c => c.couleur === this.getAttribute("fill")).r(d) / k;
+    });
+    noms.attr("font-size", 8 / k);
+  });
+  svg.call(zoom);
+  d3.selectAll(".zoom button").on("click", function () {
+    const z = +this.dataset.z;
+    svg.transition().call(z ? zoom.scaleBy : zoom.transform, z || d3.zoomIdentity);
+  });
+})
+.catch(err => { console.error(err); d3.select("#filtres").text("Erreur de chargement des données."); });
+
+// Statistiques : affichées seulement si les fichiers sont dans le dépôt
+function graphe(titre, data, cle, series) {
+  const W = 1000, H = 380, m = {t:30, r:10, b:80, l:80};
+  const boite = d3.select("#statistics").append("div").attr("class", "graphe");
+  boite.append("h2").text(titre);
+  const choix = boite.append("select");
+  series.forEach(s => choix.append("option").attr("value", s[0]).text(s[1]));
+  const s = boite.append("svg").attr("viewBox", `0 0 ${W} ${H}`);
+  const x = d3.scaleBand().domain(data.map(d => d[cle])).range([m.l, W - m.r]).padding(.25);
+  const y = d3.scaleLinear().range([H - m.b, m.t]);
+  s.append("g").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x))
+    .selectAll("text").attr("text-anchor", "end").attr("transform", "rotate(-30)");
+  const axe = s.append("g").attr("transform", `translate(${m.l},0)`);
+  const barres = s.append("g").attr("fill", "#D6457F");
+  function dessiner(k) {
+    y.domain([0, d3.max(data, d => +d[k] || 0)]).nice();
+    axe.transition().call(d3.axisLeft(y).ticks(6, "~s"));
+    barres.selectAll("rect").data(data).join("rect")
+      .attr("x", d => x(d[cle])).attr("width", x.bandwidth()).attr("rx", 4)
+      .call(bulle, d => lignes(d[cle], [["Valeur", d3.format(",")(+d[k] || 0)]]))
+      .transition().attr("y", d => y(+d[k] || 0)).attr("height", d => y(0) - y(+d[k] || 0));
+  }
+  choix.on("change", e => dessiner(e.target.value));
+  dessiner(series[0][0]);
+}
+d3.json("man.json").then(j => graphe("Évolution par année",
+  j.Feuil1.filter(d => !String(d.Year).includes("-")), "Year",
+  [["Investissement (en DT)","Investissements (DT)"], ["Primes (en DT)","Primes (DT)"], ["Adhésions","Adhésions"], ["Approbations","Approbations"]]))
+  .catch(() => {});
+d3.json("manpartsecteur.json").then(j => graphe("Par secteur d’activité", j.Feuil1, "Secteur",
+  [["Total adhésion","Adhésions"], ["Dossiers approuvés ","Dossiers approuvés"], ["Investissements en MD","Investissements (MD)"], ["Prime octroyée en MD","Primes (MD)"]]))
+  .catch(() => {});
+</script>
+</body>
+</html>
